@@ -2,3 +2,5 @@ fb_profile/
 __pycache__/
 .env
 data/images/
+data/snapshots/
+*.pyc

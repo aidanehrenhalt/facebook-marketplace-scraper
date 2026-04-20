@@ -101,7 +101,7 @@ def countdown_timer():
 
 def ding():
   unique_id = f'dingSound_{time.time()}_{random.randint(1, 1000)}'
-  audio_html = f'<audio id="{unique_id}" autoplay><source src="app/static/ding.mp3"></audio>'
+  audio_html = f'<audio id="{unique_id}" autoplay><source src="static/ding.mp3"></audio>'
   stcomponents.html(audio_html)
 
 def maybe_crawl():
@@ -145,7 +145,7 @@ def crawl():  # Get current values from Streamlit widgets instead of global vari
   # Get results for each query individually
   for individual_query in query_list:
     try:
-      res = requests.get(f"http://127.0.0.1:8000/crawl_facebook_marketplace?city={current_city}&radius={current_radius}&sortBy=creation_time_descend&query={individual_query}&max_price={str(int(current_max_price) * 100)}&max_results_per_query={current_max_listings}")
+      res = requests.get(f"http://127.0.0.1:8000/crawl_facebook_marketplace?city={current_city}&radius={current_radius}&sortBy=creation_time_descend&query={individual_query}&max_price={str(int(current_max_price))}&max_results_per_query={current_max_listings}")
       query_results = res.json()
       results_by_query[individual_query] = query_results
     except:
