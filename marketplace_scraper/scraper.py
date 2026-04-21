@@ -20,12 +20,12 @@ class MarketplaceScraper:
         city: str,
         radius_km: int,
         queries: list[str],
-        max_price_dollars: int,
+        max_price_dollars: int | None,
         max_results: int,
         include_suggested: bool = False,
     ) -> Snapshot:
         city_name, city_slug = resolve_city(city)
-        max_price_cents = max_price_dollars * 100
+        max_price_cents = max_price_dollars * 100 if max_price_dollars is not None else None
         scrape_mode = "current+suggested" if include_suggested else "current"
         all_items: dict[str, Listing] = {}
         query_runs: list[QueryRunReport] = []
@@ -86,7 +86,7 @@ class MarketplaceScraper:
         city_slug: str,
         radius_km: int,
         query: str,
-        max_price_cents: int,
+        max_price_cents: int | None,
         max_results: int,
         suggested: bool,
     ) -> QueryRunReport:

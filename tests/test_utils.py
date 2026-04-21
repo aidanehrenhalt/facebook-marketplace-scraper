@@ -4,7 +4,14 @@ import unittest
 
 from marketplace_scraper.browser import has_authenticated_cookie_names
 from marketplace_scraper.matcher import evaluate_product_match, normalize_matching_text, parse_product_query
-from marketplace_scraper.utils import extract_item_id, normalize_listing_url, parse_price_text, resolve_city, sanitize_filename_component
+from marketplace_scraper.utils import (
+    build_search_url,
+    extract_item_id,
+    normalize_listing_url,
+    parse_price_text,
+    resolve_city,
+    sanitize_filename_component,
+)
 
 
 class UtilsTests(unittest.TestCase):
@@ -40,6 +47,10 @@ class UtilsTests(unittest.TestCase):
 
     def test_sanitize_filename_component(self) -> None:
         self.assertEqual(sanitize_filename_component("Film Camera / VHS"), "film_camera_vhs")
+
+    def test_build_search_url_omits_max_price_when_unset(self) -> None:
+        url = build_search_url(city_slug="toronto", radius_km=50, query="vhs", max_price_cents=None)
+        self.assertNotIn("maxPrice=", url)
 
     def test_authenticated_cookie_names(self) -> None:
         self.assertTrue(has_authenticated_cookie_names({"c_user", "xs"}))

@@ -41,17 +41,22 @@ If Facebook logs you out later, rerun this command.
 Example:
 
 ```bash
-python -m marketplace_scraper scrape \
-  --city Toronto \
-  --radius 100 \
-  --query "vhs,film camera" \
-  --max-price 500 \
-  --max-results 20
+python -m marketplace_scraper scrape
 ```
 
+You will be prompted one field at a time:
+- `Product:`
+- `City:`
+- `Range:`
+- `Range unit (mi/km):`
+- `Max price (blank for no limit):`
+- `Max results:`
+
 Notes:
-- `--max-price` is in dollars.
-- `--query` accepts one query or a comma-separated list.
+- `Product` accepts one query or a comma-separated list.
+- `Range unit` can be `mi` or `km`. Internally the scraper converts everything to kilometers.
+- `Max price` is in dollars when provided.
+- You can still pass `--city`, `--query`, `--radius`, `--radius-unit`, `--max-price`, and `--max-results` explicitly. Missing fields will still be prompted.
 - Add `--include-suggested` if you want to also pull suggested-sort results.
 - Add `--analysis` to compare `current` and `suggested` runs and include match diagnostics for each listing.
 - Add `--visible` if you want to watch the browser while scraping.
@@ -89,8 +94,8 @@ Example analysis run:
 python -m marketplace_scraper scrape \
   --city Atlanta \
   --radius 50 \
+  --radius-unit mi \
   --query "RTX 3060" \
-  --max-price 500 \
   --max-results 15 \
   --analysis \
   --visible

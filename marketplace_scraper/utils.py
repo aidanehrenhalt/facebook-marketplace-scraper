@@ -45,20 +45,22 @@ def build_search_url(
     city_slug: str,
     radius_km: int,
     query: str,
-    max_price_cents: int,
+    max_price_cents: int | None,
     suggested: bool = False,
 ) -> str:
     sort_by = "suggested" if suggested else "creation_time_descend"
     days_since_listed = 3 if suggested else 1
-    return (
+    url = (
         f"https://www.facebook.com/marketplace/{city_slug}/search"
         f"?query={quote_plus(query)}"
         f"&radius={radius_km}"
         f"&exact=false"
-        f"&maxPrice={max_price_cents}"
         f"&daysSinceListed={days_since_listed}"
         f"&sortBy={sort_by}"
     )
+    if max_price_cents is not None:
+        url = f"{url}&maxPrice={max_price_cents}"
+    return url
 
 
 def normalize_listing_url(url: str | None) -> str | None:

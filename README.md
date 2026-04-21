@@ -51,7 +51,7 @@ This program can be customized to your personal/organizational needs. For more i
 ### Features:
 - List of supported cities for scraping.
 - Scrape every 5 minutes
-- User inputs for city, multiple search query, and maximum price.
+- Guided scrape prompts for product, city, range, range unit, optional maximum price, and result count.
 - Submission button to start scraping.
 - Display of scraping results including number of results, images, prices, locations, and item URLs.
 

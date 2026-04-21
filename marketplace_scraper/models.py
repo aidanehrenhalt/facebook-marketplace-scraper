@@ -52,8 +52,8 @@ class Snapshot:
     city_slug: str
     radius_km: int
     queries: list[str]
-    max_price_dollars: int
-    max_price_cents: int
+    max_price_dollars: int | None
+    max_price_cents: int | None
     max_results: int
     scrape_mode: str
     session_profile: str
