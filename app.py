@@ -1,7 +1,17 @@
+# Description: This file contains code for a Facebook Marketplace Scraper API refactored from PassiveBot's original implementation. The repo was forked from wftanya/facebook-marketplace-scraper and modified heavily into a new application
+# Date: 2026-04-21
+# Author: Ace Ehrenhalt, Forked from Tanya Da Costa, Original PassiveBot by Harminder Nijjar)
+# Version: v0.1.0
+
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+
+# Depreciated - May utilize later
+# from dotenv import load_dotenv
+# load_dotenv()  # Load environment variables from .env file
+
 import uvicorn
 
 from marketplace_scraper.browser import DEFAULT_PROFILE_DIR, SessionExpiredError
@@ -55,8 +65,8 @@ def crawl_facebook_marketplace(
     city: str,
     radius: int,
     query: str,
-    max_price: int,
     max_results_per_query: int,
+    max_price: int | None = None,
     include_suggested: bool = False,
 ) -> list[dict]:
     queries = [value.strip() for value in query.split(",") if value.strip()]
