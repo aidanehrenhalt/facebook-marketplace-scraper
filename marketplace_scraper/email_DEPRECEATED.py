@@ -1,3 +1,8 @@
+# Description: This file was previously used to send email notifications for hot items found on Facebook Marketplace. It has been deprecated in favor of a more robust notification system, but the code is retained here for potential future use or reference.
+# Date: 2026-04-23
+# Author: Ace Ehrenhalt, Forked from Tanya Da Costa, Original PassiveBot by Harminder Nijjar)
+# Version: Deprecated - v0.1.0
+
 from __future__ import annotations
 
 import os
