@@ -21,7 +21,14 @@ class Listing:
     match_type: str
     match_score: int
     scraped_at: str
+    seller_name: str | None = None
+    description: str | None = None
+    condition: str | None = None
+    listed_age_text: str | None = None
+    availability: str = "unknown"
     matching_debug: dict[str, Any] = field(default_factory=dict)
+    detail_debug: dict[str, Any] = field(default_factory=dict)
+    shopper: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -53,13 +60,15 @@ class Snapshot:
     radius_km: int
     queries: list[str]
     max_price_dollars: int | None
-    max_price_cents: int | None
     max_results: int
     scrape_mode: str
     session_profile: str
     tool_version: str
     items: list[Listing]
+    schema_version: str = "2.0"
     query_runs: list[QueryRunReport] = field(default_factory=list)
+    shopper_preferences: dict[str, Any] = field(default_factory=dict)
+    shopper_summary: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)

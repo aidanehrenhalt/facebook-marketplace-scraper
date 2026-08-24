@@ -24,6 +24,7 @@ STATUS_TOKENS = {
     "recently listed",
     "shipping available",
     "marketplace",
+    "sold",
 }
 
 
@@ -45,11 +46,11 @@ def build_search_url(
     city_slug: str,
     radius_km: int,
     query: str,
-    max_price_cents: int | None,
+    max_price_dollars: int | None,
     suggested: bool = False,
 ) -> str:
     sort_by = "suggested" if suggested else "creation_time_descend"
-    days_since_listed = 3 if suggested else 1
+    days_since_listed = 60 # 3 if suggested else 1 # Loose restrictions for now
     url = (
         f"https://www.facebook.com/marketplace/{city_slug}/search"
         f"?query={quote_plus(query)}"
@@ -58,8 +59,8 @@ def build_search_url(
         f"&daysSinceListed={days_since_listed}"
         f"&sortBy={sort_by}"
     )
-    if max_price_cents is not None:
-        url = f"{url}&maxPrice={max_price_cents}"
+    if max_price_dollars is not None:
+        url = f"{url}&maxPrice={max_price_dollars}"
     return url
 
 

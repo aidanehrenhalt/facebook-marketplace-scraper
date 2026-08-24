@@ -15,7 +15,7 @@ load_dotenv()
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 try:
-    from marketplace_scraper.email import send_hot_item_email
+    from marketplace_scraper.email_DEPRECEATED import send_hot_item_email
     print("✅ Successfully imported email function")
 except ImportError as e:
     print(f"❌ Failed to import email function: {e}")

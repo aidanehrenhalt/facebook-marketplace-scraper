@@ -3,6 +3,7 @@ beautifulsoup4
 fastapi
 playwright
 uvicorn
+langgraph
 
 # Optional legacy Streamlit GUI
 pillow

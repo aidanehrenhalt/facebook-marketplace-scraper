@@ -38,7 +38,6 @@ class BrowserSession:
             headless=self.headless,
             args=[
                 "--no-first-run",
-                "--disable-blink-features=AutomationControlled",
             ],
         )
         return self

@@ -1,4 +1,4 @@
-# Description: This file contains code for a Facebook Marketplace Scraper API refactored from PassiveBot's original implementation. The repo was forked from wftanya/facebook-marketplace-scraper and modified heavily into a new application
+# Description: Marketplace-Shopper's Facebook Marketplace API, refactored from PassiveBot's original implementation.
 # Date: 2026-04-21
 # Author: Ace Ehrenhalt, Forked from Tanya Da Costa, Original PassiveBot by Harminder Nijjar)
 # Version: v0.1.0
@@ -17,7 +17,7 @@ import uvicorn
 from marketplace_scraper.browser import DEFAULT_PROFILE_DIR, SessionExpiredError
 from marketplace_scraper.scraper import MarketplaceScraper
 
-app = FastAPI(title="Facebook Marketplace Scraper API")
+app = FastAPI(title="Marketplace-Shopper API (Facebook Marketplace)")
 
 app.add_middleware(
     CORSMiddleware,
@@ -54,7 +54,7 @@ def _legacy_item_payload(item) -> dict:
 def root() -> dict[str, str]:
     return {
         "message": (
-            "Facebook Marketplace Scraper API. "
+            "Marketplace-Shopper API for Facebook Marketplace. "
             "For the new local workflow, use `python -m marketplace_scraper`."
         )
     }

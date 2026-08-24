@@ -1,0 +1,142 @@
+{
+  "schema_version": "1.0",
+  "graph_name": "marketplace-listing-pipeline",
+  "description": "Decision graph for taking an owned PC-hardware item from intake to a saved Facebook Marketplace draft. Small agents execute PROCEDURE nodes verbatim; DECISION nodes either resolve from the node's rule or HALT_AND_ASK.",
+  "entry_node": "intake",
+  "nodes": {
+    "intake": {
+      "type": "PROCEDURE",
+      "title": "Gather item facts",
+      "agent_instructions": [
+        "Collect from the human or from pc-resale-inventory DB (units/product_models): display name, brand, model/chipset, category guess, condition, price, what's included.",
+        "Do NOT invent specs. Anything not provided and not in the DB stays blank.",
+        "Never include serial numbers or asset tags in anything public."
+      ],
+      "outputs": ["item_facts"],
+      "next": "classify_scope"
+    },
+    "classify_scope": {
+      "type": "DECISION",
+      "question": "Is this a single item or a bundle?",
+      "resolve_rule": "Bundle = two or more units sold together under one listing at one price (e.g. GPU + PSU pair). If the human said 'bundle' or >1 unit shares the listing, it is a bundle.",
+      "halt_if": "More than one plausible grouping exists (e.g. 'the GPU and maybe the cooler too').",
+      "options": {
+        "individual": { "next": "lookup_template" },
+        "bundle": { "next": "bundle_compose" }
+      }
+    },
+    "bundle_compose": {
+      "type": "PROCEDURE",
+      "title": "Compose bundle description parts",
+      "agent_instructions": [
+        "Classify each component item separately via lookup_template's category rules.",
+        "Render each component's SPECS block using its category template.",
+        "Use ONE combined CONDITION section; state each component's condition if they differ.",
+        "PROOF/VERIFICATION: only include evidence that exists for EVERY component. If any component is untested, omit VERIFICATION entirely.",
+        "WHAT'S INCLUDED lists every component explicitly."
+      ],
+      "outputs": ["item_facts.composed_specs", "item_facts.included_items"],
+      "next": "lookup_template"
+    },
+    "lookup_template": {
+      "type": "DECISION",
+      "question": "Which description template applies?",
+      "resolve_rule": "Map by dominant hardware type: graphics card -> gpu; processor -> cpu; air/AIO cooler -> cpu-cooler; NVMe/SSD/HDD -> storage; RAM -> ram; power supply -> psu; motherboard -> motherboard; anything else -> general. For bundles use the highest-value component's template for structure and merge other components' SPECS blocks.",
+      "halt_if": "Item type is genuinely unclear (e.g. an unlabeled bag of cables).",
+      "template_source": "~/pc-resale-inventory/docs/listing-templates/<name>.md",
+      "renderer": "marketplace_scraper/listing_copy.py::render_marketplace_description",
+      "options": {
+        "gpu|cpu|cpu-cooler|storage|ram|psu|motherboard|general": { "next": "apply_evidence_rules" }
+      }
+    },
+    "apply_evidence_rules": {
+      "type": "DECISION",
+      "question": "Does verified bench-test evidence exist for this unit?",
+      "resolve_rule": "Evidence = recorded proof in inventory notes/artifacts (PSU tester readings, OCCT results, CrystalDiskInfo output). A buyer claim, a photo without readings, or memory is NOT evidence. Sealed/new-in-box items skip VERIFICATION entirely.",
+      "halt_if": "The human claims testing happened but no readings/photos are on file - ask whether to list untested-honest copy or wait for bench results.",
+      "options": {
+        "evidence_exists": { "next": "render_description", "note": "Fill VERIFICATION with only the recorded values." },
+        "no_evidence": { "next": "render_description", "note": "Omit VERIFICATION section entirely. Never invent rail voltages, temps, error counts." }
+      }
+    },
+    "render_description": {
+      "type": "PROCEDURE",
+      "title": "Render final copy",
+      "agent_instructions": [
+        "Build values dict: overview, condition, condition_notes, specs (newline bullets), included_items. Add verification only if apply_evidence_rules allowed it.",
+        "Render with render_marketplace_description(template, values) - do not freehand.",
+        "Sanity checks before proceeding: no serial/asset tag; no off-platform payment or contact info; title <= 80 chars; price present (ask human if missing)."
+      ],
+      "outputs": ["listing_copy.title", "listing_copy.description"],
+      "next": "route_target"
+    },
+    "route_target": {
+      "type": "DECISION",
+      "question": "Where does this listing live on Facebook right now?",
+      "resolve_rule": "Check facebook.com/marketplace/you/selling and filter by title match: status 'Draft' -> existing_draft; status 'Active' -> live_listing; no match at all -> new_draft. An item missing from the DRAFT filter but present as Active means it was published - it is a live_listing, not a lost draft.",
+      "halt_if": "Two listings plausibly match the same item.",
+      "options": {
+        "new_draft": { "next": "flow_new_draft" },
+        "existing_draft": { "next": "flow_existing_draft" },
+        "live_listing": { "next": "flow_live_edit" }
+      },
+      "category_note": "Marketplace's create-form category picker is FLAT (no Computer Components subcategory). All PC hardware -> 'Electronics & computers'; unknown -> 'Miscellaneous' (human corrects). Handled automatically by choose_marketplace_category() in draft_listing.py."
+    },
+    "flow_new_draft": {
+      "type": "PROCEDURE",
+      "title": "Create + Save draft",
+      "command": ".venv/bin/python -m marketplace_scraper draft --title <T> --template <tpl> --output-dir data/drafts --apply   # add --template-value KEY=VALUE pairs as needed",
+      "agent_instructions": [
+        "--apply fills the form then clicks Facebook's explicit 'Save draft'. Never click Next/Post/List.",
+        "Preview first by running once WITHOUT --apply and reviewing data/drafts/*_preview.json.",
+        "Photos are always added manually by the human afterwards."
+      ],
+      "success_signal": "CLI prints 'Saved draft via Save draft control' and artifact *_saved.json exists.",
+      "next": "verify_result"
+    },
+    "flow_existing_draft": {
+      "type": "PROCEDURE",
+      "title": "Edit existing draft",
+      "command": ".venv/bin/python -m marketplace_scraper listing edit-draft --match '<unique title text>' --description \"<rendered description>\" --output-dir data/drafts --apply",
+      "agent_instructions": [
+        "--match must uniquely identify the draft card text.",
+        "This flow clicks 'Save draft' only (save_existing_draft).",
+        "If it reports 'no visible draft matched', re-check route_target: the item may have been published."
+      ],
+      "success_signal": "Artifact *_existing-draft-saved.json written with safety.save_draft_clicked=true.",
+      "next": "verify_result"
+    },
+    "flow_live_edit": {
+      "type": "PROCEDURE",
+      "title": "Edit live listing (Next -> Update)",
+      "agent_instructions": [
+        "No CLI wrapper yet. Drive MarketplaceDraftBrowser directly per ~/Marketplace-Shopper/docs/listing-draft-process.md 'Live-listing edits':",
+        "1. goto /marketplace/edit/?listing_id=<id>, wait ~8s, confirm _find_field('title').",
+        "2. fill_primary_copy(title=..., description=...).",
+        "3. Click button named exactly 'Next' (required here), wait ~5s.",
+        "4. Click button named exactly 'Update', wait ~6s. Success = URL /marketplace/you/selling + 'updated' in body.",
+        "Preserve current price unless the human said otherwise - read it BEFORE filling and confirm after saving."
+      ],
+      "success_signal": "URL returns to /marketplace/you/selling and body mentions 'updated'; price unchanged unless instructed.",
+      "next": "verify_result"
+    },
+    "verify_result": {
+      "type": "PROCEDURE",
+      "title": "Verify saved state",
+      "agent_instructions": [
+        "Re-open the draft/item page and confirm: description sections present (CONDITION/SPECS/etc.), price unchanged unless instructed, image count unchanged.",
+        "Write a short report: which node path was taken, what was filled, what was skipped and why, any HALT_AND_ASK answers used.",
+        "Report to the human. Publishing is ALWAYS the human's manual action."
+      ],
+      "next": "done"
+    },
+    "done": { "type": "TERMINAL", "title": "Listing saved as draft / updated; publish left to human" }
+  },
+  "global_rules": [
+    "NEVER publish, post, or list. Only 'Save draft' (draft forms) or 'Update' (live-edit step 2).",
+    "Descriptions come only from pc-resale-inventory templates rendered via listing_copy.py - never freehand, never invented test results.",
+    "Run everything through ~/Marketplace-Shopper/.venv/bin/python (system python lacks playwright).",
+    "On SessionExpiredError stop and ask the human to run .venv/bin/python -m marketplace_scraper login. Never touch credentials.",
+    "Reference doc: ~/Marketplace-Shopper/docs/listing-draft-process.md"
+  ]
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 from bs4 import BeautifulSoup, Tag
@@ -7,6 +8,17 @@ from bs4 import BeautifulSoup, Tag
 from .matcher import evaluate_product_match, parse_product_query
 from .models import Listing, QueryRunReport
 from .utils import STATUS_TOKENS, extract_item_id, is_price_text, normalize_listing_url, parse_price_text
+
+LOCATION_PATTERN = re.compile(r"^[A-Za-z .'\-]{2,},\s*[A-Z]{2}$")
+LISTED_AGE_PATTERN = re.compile(
+    r"\b(?:listed|posted)\s+(?:about\s+)?(?:\d+|a|an|one)\s+"
+    r"(?:minute|hour|day|week|month|year)s?\s+ago\b",
+    re.IGNORECASE,
+)
+
+
+def looks_like_location(text: str) -> bool:
+    return bool(LOCATION_PATTERN.match(text.strip()))
 
 FALLBACK_SELECTORS = {
     "listings": [
@@ -99,25 +111,51 @@ def parse_listings(html: str, query: str, max_results: int, is_suggested: bool) 
 
 
 def find_marketplace_listings(soup: BeautifulSoup) -> list[Tag]:
-    marketplace_listings: list[Tag] = []
+    seen_item_ids: set[str] = set()
+    listings: list[Tag] = []
+    # Facebook renders transient notification/dialog portals alongside the
+    # Marketplace document. Restrict extraction to the page's main region when
+    # it exists so item links in notifications are not mistaken for results.
+    root = soup.select_one('[role="main"]') or soup
 
-    for listing in soup.find_all("div"):
-        if not isinstance(listing, Tag):
+    for anchor in root.select('a[href*="/marketplace/item/"]'):
+        if not isinstance(anchor, Tag):
             continue
-        has_image = listing.find("img") is not None
-        has_link = listing.find("a") is not None
-        if has_image and has_link:
-            marketplace_listings.append(listing)
+        item_id = extract_item_id(anchor.get("href"))
+        if not item_id or item_id in seen_item_ids:
+            continue
+        container = _expand_to_tile_container(anchor, item_id)
+        if container is None:
+            continue
+        seen_item_ids.add(item_id)
+        listings.append(container)
 
-    if marketplace_listings:
-        return marketplace_listings
+    if listings:
+        return listings
 
     for selector in FALLBACK_SELECTORS["listings"]:
-        listings = soup.select(selector)
-        if listings:
-            return [listing for listing in listings if isinstance(listing, Tag)]
+        results = root.select(selector)
+        if results:
+            return [node for node in results if isinstance(node, Tag)]
 
     return []
+
+
+def _expand_to_tile_container(anchor: Tag, item_id: str) -> Tag:
+    container: Tag = anchor
+    parent = anchor.parent
+    while isinstance(parent, Tag) and parent.name not in {"body", "html"}:
+        other_item_ids = {
+            extract_item_id(sibling.get("href"))
+            for sibling in parent.select('a[href*="/marketplace/item/"]')
+        }
+        other_item_ids.discard(None)
+        other_item_ids.discard(item_id)
+        if other_item_ids:
+            break
+        container = parent
+        parent = parent.parent
+    return container
 
 
 def parse_listing_node(
@@ -144,16 +182,25 @@ def parse_listing_node(
     price_text = find_listing_price_text(tokens)
     price_amount, currency = parse_price_text(price_text)
     has_just_listed_pill = find_just_listed_pill(listing, tokens)
-    listing_parts = parse_product_query(title)
+    listing_parts = parse_product_query(title, category=query_parts.category)
     source_mode = "suggested" if is_suggested else "current"
     matching_debug = {
+        "category": query_parts.category,
+        "category_source": query_parts.category_source,
         "normalized_query": query_parts.normalized,
         "normalized_title": listing_parts.normalized,
         "query_parts": query_parts.to_dict(),
         "listing_parts": listing_parts.to_dict(),
         "match_reasons": match_eval.reasons,
+        "score_breakdown": match_eval.score_breakdown,
         "matched_terms": match_eval.matched_terms,
         "missing_terms": match_eval.missing_terms,
+        "query_series_tokens": query_parts.series_tokens,
+        "query_identifier_tokens": query_parts.identifier_tokens,
+        "query_modifier_tokens": query_parts.modifier_tokens,
+        "title_series_tokens": listing_parts.series_tokens,
+        "title_identifier_tokens": listing_parts.identifier_tokens,
+        "title_modifier_tokens": listing_parts.modifier_tokens,
         "title_candidates": title_candidates[:5],
         "selected_title_candidate": title,
     }
@@ -235,6 +282,8 @@ def find_title_candidates(listing: Tag, tokens: list[str]) -> list[str]:
             continue
         if "marketplace" in lowered:
             continue
+        if looks_like_location(token):
+            continue
         if lowered not in seen:
             candidates.append(token)
             seen.add(lowered)
@@ -243,6 +292,8 @@ def find_title_candidates(listing: Tag, tokens: list[str]) -> list[str]:
         text = span.get_text(strip=True)
         lowered = text.lower()
         if not text or len(text) < 4 or is_price_text(text) or lowered in STATUS_TOKENS:
+            continue
+        if looks_like_location(text):
             continue
         if lowered not in seen:
             candidates.append(text)
@@ -265,9 +316,6 @@ def select_title_candidate(title_candidates: list[str], query_parts) -> tuple[st
             best_title = candidate
             best_eval = evaluation
         elif evaluation.score == best_eval.score and evaluation.match_type == "strong" and best_eval.match_type != "strong":
-            best_title = candidate
-            best_eval = evaluation
-        elif evaluation.score == best_eval.score and len(candidate) < len(best_title or ""):
             best_title = candidate
             best_eval = evaluation
 
@@ -322,3 +370,84 @@ def classify_listing(has_just_listed_pill: bool, is_suggested: bool) -> str:
     if is_suggested:
         return "suggested"
     return "recent"
+
+
+def parse_listing_details(html: str) -> dict[str, object]:
+    """Extract optional detail-page fields without inventing missing values."""
+    soup = BeautifulSoup(html, "html.parser")
+    root = soup.select_one('[role="main"]') or soup
+    text_tokens = [" ".join(value.split()) for value in root.stripped_strings if value.strip()]
+    seller_name = find_detail_seller_name(root)
+    description = find_meta_content(soup, "og:description")
+    listed_age_text = next(
+        (match.group(0) for token in text_tokens if (match := LISTED_AGE_PATTERN.search(token))),
+        None,
+    )
+    condition = find_labeled_detail(text_tokens, "condition")
+    lowered_tokens = [token.casefold() for token in text_tokens]
+    if any(
+        "no longer available" in token
+        or re.match(r"^(?:this (?:item|listing) is )?sold(?:\b|$)", token)
+        for token in lowered_tokens
+    ):
+        availability = "sold"
+    elif any(re.match(r"^(?:sale )?pending(?:\b|$)", token) for token in lowered_tokens):
+        availability = "pending"
+    elif any(
+        re.search(r"\b(?:send seller a message|message seller)\b", token)
+        or re.match(r"^(?:still )?available(?:\b|$)", token)
+        for token in lowered_tokens
+    ):
+        availability = "available"
+    else:
+        availability = "unknown"
+    return {
+        "seller_name": seller_name,
+        "description": description,
+        "condition": condition,
+        "listed_age_text": listed_age_text,
+        "availability": availability,
+        "detail_debug": {
+            "seller_name_found": seller_name is not None,
+            "description_found": description is not None,
+            "listed_age_found": listed_age_text is not None,
+        },
+    }
+
+
+def find_detail_seller_name(soup: BeautifulSoup) -> str | None:
+    selectors = (
+        'a[href*="/marketplace/profile/"]',
+        'a[href*="/profile.php"]',
+        'a[href*="facebook.com/profile"]',
+    )
+    ignored = {"seller details", "facebook", "marketplace", "see profile", "view profile"}
+    for selector in selectors:
+        for anchor in soup.select(selector):
+            candidate = " ".join(anchor.get_text(" ", strip=True).split())
+            lowered = candidate.lower()
+            if 1 < len(candidate) <= 80 and lowered not in ignored and not is_price_text(candidate):
+                return candidate
+    return None
+
+
+def find_meta_content(soup: BeautifulSoup, property_name: str) -> str | None:
+    element = soup.find("meta", attrs={"property": property_name})
+    content = element.get("content") if isinstance(element, Tag) else None
+    if isinstance(content, str) and content.strip():
+        return " ".join(content.split())
+    return None
+
+
+def find_labeled_detail(tokens: list[str], label: str) -> str | None:
+    lowered_label = label.lower()
+    for index, token in enumerate(tokens):
+        lowered = token.lower().strip(":")
+        if lowered == lowered_label and index + 1 < len(tokens):
+            value = tokens[index + 1]
+            if 0 < len(value) <= 100:
+                return value
+        if lowered.startswith(f"{lowered_label}:"):
+            value = token.split(":", 1)[1].strip()
+            return value or None
+    return None

@@ -3,4 +3,13 @@ __pycache__/
 .env
 data/images/
 data/snapshots/
+data/clear_output/
+data/recommendations/
+data/location_cache.json
+data/latest-comps.json
+data/settings.json
+data/plans/
+data/agent_observations/
+data/agent_runs/
+data/reviews/
 *.pyc

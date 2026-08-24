@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from marketplace_scraper.models import Snapshot
+from marketplace_scraper.models import Listing, Snapshot
 from marketplace_scraper.stats import compute_summary
-from marketplace_scraper.snapshot import write_clear_output
+from marketplace_scraper.snapshot import write_clear_output, write_latest_comps, write_recommendations
 
 
 class _FakeListing:
@@ -51,7 +51,6 @@ class ComputeSummaryTests(unittest.TestCase):
             radius_km=50,
             queries=["rtx 3060"],
             max_price_dollars=500,
-            max_price_cents=50000,
             max_results=10,
             scrape_mode="current",
             session_profile="fb_profile",
@@ -69,6 +68,62 @@ class ComputeSummaryTests(unittest.TestCase):
 
         self.assertEqual(rows[0], ["Title", "Listing URL", "Price"])
         self.assertEqual(rows[1], ["RTX 3060 GPU", "https://example.com/item/1", "$250"])
+
+    def test_write_recommendations_and_latest_comps(self) -> None:
+        item = Listing(
+            item_id="1",
+            title="32GB DDR5 kit",
+            listing_url="https://example.com/item/1",
+            image_url=None,
+            price_text="$200",
+            price_amount=200,
+            currency="$",
+            location_text="Atlanta, GA",
+            is_suggested=False,
+            source_mode="current",
+            has_just_listed_pill=False,
+            item_type="recent",
+            match_type="strong",
+            match_score=80,
+            scraped_at="2026-08-23T00:00:00+00:00",
+            shopper={
+                "status": "buy",
+                "distance_miles": 2.0,
+                "suggested_offer_price": 200,
+                "suggested_flip_price": 250,
+                "expected_gross_profit": 50,
+                "seller_message": "Hi there, is this available?",
+                "pricing_evidence": {
+                    "source": "facebook_marketplace_live_listings",
+                    "observed_at": "2026-08-23T00:00:00+00:00",
+                    "comparable_count": 3,
+                },
+            },
+        )
+        snapshot = Snapshot(
+            generated_at="2026-08-23T00:00:00+00:00",
+            city="Atlanta",
+            city_slug="atlanta",
+            radius_km=40,
+            queries=["32GB DDR5"],
+            max_price_dollars=250,
+            max_results=20,
+            scrape_mode="current+suggested",
+            session_profile="fb_profile",
+            tool_version="0.2.0",
+            items=[item],
+            shopper_preferences={"home_zip": "30308"},
+            shopper_summary={"generated_at": "2026-08-23T00:00:01+00:00"},
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            recommendations = write_recommendations(snapshot, output_dir=tmpdir)
+            comps = write_latest_comps(snapshot, output_path=Path(tmpdir) / "latest-comps.json")
+            with recommendations.open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(rows[0]["Decision"], "buy")
+            self.assertEqual(rows[0]["Suggested Flip Price"], "250")
+            self.assertTrue(comps.exists())
 
 
 if __name__ == "__main__":
